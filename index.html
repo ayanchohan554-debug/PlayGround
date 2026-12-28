@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Doomsday Protocol</title>
+  <style>
+    :*{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090a0c;color:#e9e3d4;font-family:Impact,"Arial Narrow",sans-serif;user-select:none}
+    canvas{display:block;width:100%;height:100%;background:radial-gradient(circle at 50% 55%,#20242a 0,#111318 52%,#07080a 100%)}
+    #hud{position:fixed;inset:0;pointer-events:none}
+    #top{position:absolute;top:20px;left:24px;right:24px;display:flex;justify-content:space-between;align-items:flex-start}
+    .brand{font-size:clamp(20px,3vw,38px);letter-spacing:5px;text-shadow:0 3px 0 #000}.brand b{color:#b6ff3b}.brand small{display:block;font:700 9px monospace;letter-spacing:3px;color:#aaa;text-align:left;margin-top:-2px}
+    #score{text-align:right}.value{font-size:clamp(26px,4vw,48px);line-height:.9}.label{font:700 9px monospace;letter-spacing:3px;color:#9d9d98;margin-top:7px}
+    #combo{position:absolute;top:92px;right:24px;font-size:20px;color:#b6ff3b;opacity:0;transition:.2s}
+    #health{position:absolute;left:24px;bottom:26px;width:min(280px,35vw);height:12px;border:2px solid #4d4d48;background:#17191b;transform:skew(-12deg)}
+    #healthFill{height:100%;width:100%;background:#b6ff3b;box-shadow:0 0 14px #8bd42a;transition:.12s}
+    #ammo{position:absolute;right:24px;bottom:22px;text-align:right}.ammoBig{font-size:clamp(34px,6vw,68px);line-height:.7}.ammoBig span{font-size:.42em;color:#777}
+    #reload{position:absolute;right:24px;bottom:92px;color:#dce85c;font:900 11px monospace;letter-spacing:2px;opacity:0}
+    #crosshair{position:absolute;width:32px;height:32px;left:50%;top:50%;transform:translate(-50%,-50%)}
+    #crosshair:before,#crosshair:after{content:"";position:absolute;background:#dfe5d8}.crossh{width:32px;height:1px;top:15px}.crossv{height:32px;width:1px;left:15px}
+    #crosshair i{position:absolute;inset:11px;border:1px solid #dfe5d8;border-radius:50%}
+    #overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(7,8,10,.62);backdrop-filter:blur(3px);pointer-events:auto}
+    .panel{text-align:center;width:min(680px,88vw)}.panel h1{font-size:clamp(52px,10vw,112px);line-height:.78;margin:0;text-transform:uppercase;text-shadow:5px 5px 0 #1b1d20}.panel h1 em{display:block;font-style:normal;color:#b6ff3b;font-size:.38em;letter-spacing:12px;margin-bottom:12px}.panel p{font:700 12px monospace;letter-spacing:2px;color:#aaa;margin:28px 0}.panel button{pointer-events:auto;border:1px solid #b6ff3b;background:#b6ff3b;color:#111;padding:16px 30px;font:900 14px monospace;letter-spacing:3px;cursor:pointer;transform:skew(-6deg)}
+    #controls{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font:700 9px monospace;color:#777;letter-spacing:1px}
+    #damage{position:absolute;inset:0;border:0 solid rgba(220,35,20,.7);box-shadow:inset 0 0 0 rgba(220,35,20,.7);transition:.08s}
+    #wave{position:absolute;left:24px;top:90px;font:900 12px monospace;letter-spacing:2px;color:#bbb}.waveNum{color:#b6ff3b}
+    .hidden{display:none!important}
+    @media(max-width:700px){#top{top:12px;left:12px;right:12px}.brand small,#controls{display:none}#health{left:12px;bottom:18px}#ammo{right:12px;bottom:16px}#reload{right:12px;bottom:74px}#combo{top:65px;right:12px}#wave{left:12px;top:64px}}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div id="top"><div class="brand">DOOMSDAY <b>//</b><small>LAST DEFENSE PROTOCOL</small></div><div id="score"><div class="value" id="scoreValue">000000</div><div class="label">SCORE</div></div></div>
+    <div id="wave">WAVE <span class="waveNum" id="waveValue">01</span></div><div id="combo">×<span id="comboValue">2</span> CHAIN</div>
+    <div id="health"><div id="healthFill"></div></div>
+    <div id="reload">RELOADING</div><div id="ammo"><div class="ammoBig"><b id="ammoValue">12</b><span>/ 96</span></div><div class="label">M1911 .45 ACP</div></div>
+    <div id="crosshair"><div class="crossh"></div><div class="crossv"></div><i></i></div>
+    <div id="controls">WASD MOVE · MOUSE AIM / FIRE · R RELOAD · SHIFT DASH</div><div id="damage"></div>
+    <div id="overlay"><div class="panel"><h1><em>Protocol</em>DOOMSDAY</h1><p>THE CLOCK IS DEAD. YOU ARE THE LAST LINE.</p><button id="start">ENTER THE BREACH</button></div></div>
+  </div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,playing=false,last=0,keys={},mouse={x:0,y:0,down:false};
+let player,enemies,bullets,particles,pickups,score,wave,shake,time,ammo,mag,reloading,combo,comboTimer;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+function reset(){player={x:W/2,y:H/2,r:15,hp:100,angle:0,dash:0};enemies=[];bullets=[];particles=[];pickups=[];score=0;wave=1;shake=0;time=0;ammo=96;mag=12;reloading=false;combo=1;comboTimer=0;spawnWave()}
+function spawnWave(){let n=5+wave*2;for(let i=0;i<n;i++)setTimeout(()=>{if(playing&&enemies){let edge=Math.floor(Math.random()*4),x=edge===1?W+30:edge===3?-30:Math.random()*W,y=edge===0?-30:edge===2?H+30:Math.random()*H;enemies.push({x,y,r:12+Math.random()*7,hp:20+wave*5,maxHp:20+wave*5,speed:35+Math.random()*28+wave*3,angle:0,hit:0,type:Math.random()<.18?'brute':'runner'})}},i*180)}
+function start(){reset();playing=true;document.getElementById('overlay').classList.add('hidden');last=performance.now();requestAnimationFrame(loop)}
+document.getElementById('start').onclick=start;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='r')reload();if(e.key==='Shift'&&!player.dash){player.dash=20}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});canvas.addEventListener('mousedown',e=>{mouse.down=true;shoot()});addEventListener('mouseup',()=>mouse.down=false);canvas.addEventListener('touchstart',e=>{e.preventEventDefault();let t=e.touches[0];mouse.x=t.clientX;mouse.y=t.clientY;mouse.down=true;shoot()},{passive:false});canvas.addEventListener('touchmove',e=>{e.preventDefault();let t=e.touches[0];mouse.x=t.clientX;mouse.y=t.clientY},{passive:false});canvas.addEventListener('touchend',()=>mouse.down=false);
+function reload(){if(reloading||mag===12||ammo<=0)return;reloading=true;document.getElementById('reload').style.opacity=1;setTimeout(()=>{let n=Math.min(12-mag,ammo);mag+=n;ammo-=n;reloading=false;document.getElementById('reload').style.opacity=0;updateHUD()},950)}
+function shoot(){if(!playing||reloading||mag<=0){if(mag<=0)reload();return}mag--;let a=Math.atan2(mouse.y-player.y,mouse.x-player.x),spread=(Math.random()-.5)*.035;bullets.push({x:player.x+Math.cos(a)*24,y:player.y+Math.sin(a)*24,vx:Math.cos(a+spread)*760,vy:Math.sin(a+spread)*760,life:.75});shake=4;for(let i=0;i<5;i++)particles.push({x:player.x+Math.cos(a)*24,y:player.y+Math.sin(a)*24,vx:Math.cos(a)*(80+Math.random()*100)+(Math.random()-.5)*80,vy:Math.sin(a)*(80+Math.random()*100)+(Math.random()-.5)*80,life:.15,color:'#d9ff72',size:2});updateHUD()}
+function updateHUD(){document.getElementById('ammoValue').textContent=String(mag).padStart(2,'0');document.querySelector('.ammoBig span').textContent='/ '+String(ammo).padStart(2,'0');document.getElementById('healthFill').style.width=player.hp+'%';document.getElementById('scoreValue').textContent=String(score).padStart(6,'0');document.getElementById('waveValue').textContent=String(wave).padStart(2,'0');document.getElementById('comboValue').textContent=combo;document.getElementById('combo').style.opacity=combo>1?1:0}
+function loop(now){if(!playing)return;let dt=Math.min((now-last)/1000,.033);last=now;time+=dt;update(dt);draw();requestAnimationFrame(loop)}
+function update(dt){let dx=(keys.d?1:0)-(keys.a?1:0),dy=(keys.s?1:0)-(keys.w?1:0),len=Math.hypot(dx,dy)||1;let speed=player.dash>0?300:190;if(player.dash>0)player.dash-=dt*20;player.x+=dx/len*speed*dt;player.y+=dy/len*speed*dt;player.x=Math.max(22,Math.min(W-22,player.x));player.y=Math.max(22,Math.min(H-22,player.y));player.angle=Math.atan2(mouse.y-player.y,mouse.x-player.x);if(mouse.down&&(time*12|0)%2===0)shoot();
+ comboTimer-=dt;if(comboTimer<=0&&combo>1)combo=1;
+ bullets.forEach(b=>{b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt});bullets=bullets.filter(b=>b.life>0&&b.x>-30&&b.x<W+30&&b.y>-30&&b.y<H+30);
+ enemies.forEach(e=>{let a=Math.atan2(player.y-e.y,player.x-e.x);e.angle=a;e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt;e.hit-=dt;if(Math.hypot(player.x-e.x,player.y-e.y)<player.r+e.r){e.x-=Math.cos(a)*22*dt;e.y-=Math.sin(a)*22*dt;if(player.dash<=0){player.hp-=25*dt;let dmg=document.getElementById('damage');dmg.style.borderWidth='10px';setTimeout(()=>dmg.style.borderWidth='0',60)}if(player.hp<=0)gameOver()}});
+ for(let bi=bullets.length-1;bi>=0;bi--)for(let ei=enemies.length-1;ei>=0;ei--){let b=bullets[bi],e=enemies[ei];if(b&&e&&Math.hypot(b.x-e.x,b.y-e.y)<e.r+4){bullets.splice(bi,1);e.hp-=28;e.hit=.12;shake=7;for(let i=0;i<7;i++)particles.push({x:b.x,y:b.y,vx:(Math.random()-.5)*220,vy:(Math.random()-.5)*220,life:.35+Math.random()*.3,color:'#d35d3c',size:2+Math.random()*3});if(e.hp<=0){combo=Math.min(9,combo+1);comboTimer=2.5;score+=Math.round((e.type==='brute'?180:100)*combo);for(let i=0;i<12;i++)particles.push({x:e.x,y:e.y,vx:(Math.random()-.5)*260,vy:(Math.random()-.5)*260,life:.4+Math.random()*.5,color:i%3?'#202226':'#bdff44',size:3+Math.random()*5});if(Math.random()<.12)pickups.push({x:e.x,y:e.y,r:8,type:Math.random()<.5?'ammo':'health',life:10});enemies.splice(ei,1)}break}}
+ particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.94;p.vy*=.94;p.life-=dt});particles=particles.filter(p=>p.life>0);
+ pickups.forEach(p=>{p.life-=dt;if(Math.hypot(p.x-player.x,p.y-player.y)<25){if(p.type==='ammo')ammo=Math.min(96,ammo+24);else player.hp=Math.min(100,player.hp+25);p.life=-1}});pickups=pickups.filter(p=>p.life>0);
+ if(enemies.length===0){wave++;score+=500;spawnWave();player.hp=Math.min(100,player.hp+8)}shake*=.84;updateHUD()}
+function gameOver(){playing=false;document.querySelector('.panel h1').innerHTML='<em>Final Score '+String(score).padStart(6,'0')+'</em>OVERRUN';document.querySelector('.panel p').textContent='YOU HELD THE LINE FOR '+(wave-1)+' WAVES.';document.getElementById('start').textContent='REDEPLOY';document.getElementById('overlay').classList.remove('hidden')}
+function draw(){ctx.save();ctx.clearRect(0,0,W,H);let sx=(Math.random()-.5)*shake,sy=(Math.random()-.5)*shake;ctx.translate(sx,sy);
+ ctx.strokeStyle='rgba(255,255,255,.025)';ctx.lineWidth=1;for(let x=(time*8)%40;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=(time*3)%40;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ pickups.forEach(p=>{ctx.save();ctx.translate(p.x,p.y);ctx.rotate(time*2);ctx.fillStyle=p.type==='ammo'?'#dbea63':'#75df75';ctx.fillRect(-p.r,-p.r,p.r*2,p.r*2);ctx.restore()});
+ bullets.forEach(b=>{ctx.strokeStyle='#eaff91';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-b.vx*.018,b.y-b.vy*.018);ctx.stroke()});
+ enemies.forEach(e=>{ctx.save();ctx.translate(e.x,e.y);ctx.rotate(e.angle);ctx.fillStyle=e.hit>0?'#ffb49a':(e.type==='brute'?'#343838':'#4b4741');ctx.strokeStyle='#151618';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-e.r*.8,-e.r*.7);ctx.lineTo(e.r*.9,-e.r*.45);ctx.lineTo(e.r*.65,e.r*.85);ctx.lineTo(-e.r*.9,e.r*.55);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#b6ff3b';ctx.fillRect(e.r*.15,-4,e.r*.55,8);ctx.restore();if(e.hp<e.maxHp){ctx.fillStyle='#222';ctx.fillRect(e.x-15,e.y-e.r-10,30,3);ctx.fillStyle='#b6ff3b';ctx.fillRect(e.x-15,e.y-e.r-10,30*(e.hp/e.maxHp),3)}});
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.angle);ctx.fillStyle='#d9d4c5';ctx.beginPath();ctx.arc(0,0,player.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#30343a';ctx.beginPath();ctx.arc(-3,-2,9,0,Math.PI*2);ctx.fill();ctx.fillStyle='#17191b';ctx.fillRect(8,-5,24,10);ctx.fillStyle='#b6ff3b';ctx.fillRect(28,-2,8,4);ctx.restore();
+ particles.forEach(p=>{ctx.globalAlpha=Math.min(1,p.life*3);ctx.fillStyle=p.color;ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size)});ctx.globalAlpha=1;ctx.restore()}
+updateHUD();
+</script>
+</body>
+</html>
